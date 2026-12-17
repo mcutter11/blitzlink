@@ -2,6 +2,8 @@
 
 By McUtter11
 
+THIS IS A BETA MOD THERE MAY BE ISSUES
+
 Experimental mod for Hearts of Iron IV on Windows x64, version 1.20.2.1.
 
 Run the launcher from any folder. It finds the game by itself.
@@ -72,4 +74,4 @@ Microsoft is flagging my exe with SmartScreen since i didn't pay 10$ a month to 
 
 [Virus Total 12/17/26](https://www.virustotal.com/gui/file/ea53bc25cc1975af2a29a231a2e712816e7b4c1e6b8a697776862ef544383a57/detection)
 
-AI was used to make this. Report issues here.
+AI was used to make this mod. Report issues here.
