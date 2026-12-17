@@ -1,6 +1,6 @@
 # Blitzlink - Hearts of Iron IV
 
-By McUtter11 mostly and Badkarma
+Mainly by McUtter11 with contributions from Badkarma
 
 THIS IS A BETA MOD THERE MAY BE ISSUES
 
