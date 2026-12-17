@@ -1,0 +1,18 @@
+LIBRARY HOI4-Direct
+EXPORTS
+    SteamAPI_Init=DirectInit
+    SteamAPI_Shutdown=DirectShutdown
+    SteamAPI_RunCallbacks=DirectRun
+    SteamAPI_RegisterCallback=DirectRegister
+    SteamAPI_UnregisterCallback=DirectUnregister
+    SteamInternal_FindOrCreateGameServerInterface=DirectServerInterface
+    SteamInternal_FindOrCreateUserInterface=DirectUserInterface
+    SteamGameServer_GetHSteamUser=steam_api64.SteamGameServer_GetHSteamUser
+    SteamGameServer_RunCallbacks=steam_api64.SteamGameServer_RunCallbacks
+    SteamGameServer_Shutdown=steam_api64.SteamGameServer_Shutdown
+    SteamInternal_GameServer_Init=steam_api64.SteamInternal_GameServer_Init
+    SteamAPI_UnregisterCallResult=steam_api64.SteamAPI_UnregisterCallResult
+    SteamAPI_RegisterCallResult=steam_api64.SteamAPI_RegisterCallResult
+    SteamAPI_GetHSteamUser=steam_api64.SteamAPI_GetHSteamUser
+    SteamAPI_IsSteamRunning=steam_api64.SteamAPI_IsSteamRunning
+    SteamInternal_ContextInit=steam_api64.SteamInternal_ContextInit
