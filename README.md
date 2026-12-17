@@ -12,6 +12,8 @@ The mod uses its own game code just like vanilla hoi4 that you send to people. T
 
 Blitzlink is compatible with all mods. Report any issues here.
 
+If you want to change your playset or mods you must change it normally in the paradox launcher. You should still use Blitzlink to launch the game.
+
 ## Router setup
 
 The Host tab has a default-on UPnP toggle. Switch it off for manual port forwarding. The router must support UPnP for automatic port forwarding. This may not work if you have a CGNAT, double NAT, firewalls or router policies that prevent incoming connections.
