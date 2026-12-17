@@ -72,3 +72,11 @@ Pending upload to Microsoft Store with certification.
 [Virus Total 12/17/26](https://www.virustotal.com/gui/file/ea53bc25cc1975af2a29a231a2e712816e7b4c1e6b8a697776862ef544383a57/detection)
 
 AI was used to make this mod. Report issues here.
+
+## Credits
+
+[McUtter11](https://github.com/mcutter11) - Tester1 - Main Dev
+
+OpenAI GPT Astra 6.3 - Dev
+
+[Badkarma](https://github.com/badkama) - Tester
