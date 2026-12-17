@@ -1,9 +1,5 @@
 # Blitzlink - Hearts of Iron IV
 
-Mainly by McUtter11 with contributions from Badkarma
-
-THIS IS A BETA MOD THERE MAY BE ISSUES
-
 Experimental mod for Hearts of Iron IV on Windows x64, version 1.20.2.1.
 
 Run the launcher from any folder. It finds the game by itself.
@@ -70,7 +66,8 @@ If the source folder is directly inside your HOI4 folder, simply run `python -B 
 
 No this is not a virus or trojan. Virus Total false flagged this on some tests (4/69). You can have an AI review this public code and it will tell you its not a virus.
 
-Microsoft is flagging my exe with SmartScreen since i didn't pay 10$ a month to get it signed. No i will not get it signed.
+~~Microsoft is flagging my exe with SmartScreen since i didn't pay 10$ a month to get it signed. No i will not get it signed.~~
+Pending upload to Microsoft Store with certification.
 
 [Virus Total 12/17/26](https://www.virustotal.com/gui/file/ea53bc25cc1975af2a29a231a2e712816e7b4c1e6b8a697776862ef544383a57/detection)
 
