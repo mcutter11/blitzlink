@@ -62,4 +62,5 @@ python -B build.py --game-dir "C:\Games\Hearts of Iron IV"
 
 If the source folder is directly inside your HOI4 folder, simply run `python -B build.py`. The script compiles the bundled C library, builds the C++20 adapter, embeds it in the launcher, and runs tests/check_build.py. A successful build finishes by printing the SHA-256 of **build/Blitzlink.exe**. Building never starts the game or installs the launcher.
 
-AI was use to make this. Report issues here.
+AI was used
+to make this. Report issues here.
