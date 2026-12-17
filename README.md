@@ -1,2 +1,65 @@
-# blitzlink
-Fixes the HOI4 MP lag by establishing direct connections to clients.
+# Blitzlink - Hearts of Iron IV
+
+By McUtter11
+
+Experimental mod for Hearts of Iron IV on Windows x64, version 1.20.2.1.
+
+Run the launcher from any folder. It finds the game by itself.
+
+Press **F1** while HOI4 or the panel has focus to show or hide Blitzlink. Select Host or Join. The rest is pretty self explanatory. 
+
+The mod uses its own game code just like vanilla hoi4 that you send to people. The vanilla hoi4 codes do not work anymore all clients must use the mod and its game codes to join.
+
+Blitzlink is compatible with all mods. Report any issues here.
+
+## Router setup
+
+The Host tab has a default-on UPnP toggle. Switch it off for manual port forwarding. The router must support UPnP for automatic port forwarding. This may not work if you have a CGNAT, double NAT, firewalls or router policies that prevent incoming connections.
+
+The Windows build statically links [MiniUPnPc 2.3.5](https://miniupnp.tuxfamily.org/files/miniupnpc-2.3.5.tar.gz). The source subset and BSD notice are in vendor/miniupnpc.
+
+## Build on Windows x64
+
+### 1. Set up a standalone GCC compiler
+
+Install Python 3.10 or newer. Download [w64devkit x64 2.12.1](https://github.com/skeeto/w64devkit/releases/tag/v2.12.1) from the publisher. Choose `w64devkit-x64-2.12.1.7z.exe` (GCC 16.2.0). Open PowerShell in the folder containing `build.py` and check the download with
+
+~~~powershell
+Get-FileHash "$HOME\Downloads\w64devkit-x64-2.12.1.7z.exe" -Algorithm SHA256
+~~~
+
+Expected SHA-256 for that exact release
+
+~~~text
+4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a
+~~~
+
+If the hash differs, stop and verify the download. Extract the archive into the project's build folder. Check that these files exist
+
+~~~text
+build/w64devkit/bin/gcc.exe
+build/w64devkit/bin/g++.exe
+build/w64devkit/bin/windres.exe
+~~~
+
+The script uses these tools directly. It makes no downloads, changes no system settings and never searches the system PATH for a compiler. To use an existing standalone installation, append `--toolchain "C:\Tools\w64devkit"` to either command below. Select the folder containing bin.
+
+### 2. Run local tests
+
+~~~powershell
+python -B build.py --test
+~~~
+
+The tests use loopback sockets, mock Steam interfaces and a simulated router. No game installation is needed for this step.
+
+### 3. Build and verify the launcher
+
+Replace the example path with your own installation folder containing hoi4.exe and steam_api64.dll. Steam's Manage menu has a Browse local files option.
+
+~~~powershell
+python -B build.py --game-dir "C:\Games\Hearts of Iron IV"
+~~~
+
+If the source folder is directly inside your HOI4 folder, simply run `python -B build.py`. The script compiles the bundled C library, builds the C++20 adapter, embeds it in the launcher, and runs tests/check_build.py. A successful build finishes by printing the SHA-256 of **build/Blitzlink.exe**. Building never starts the game or installs the launcher.
+
+AI was use to make this. Report issues here.
