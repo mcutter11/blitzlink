@@ -75,7 +75,7 @@ AI was used to make this mod. Report issues here.
 
 ## Credits
 
-[McUtter11](https://github.com/mcutter11) - Tester1 - Main Dev
+[McUtter11](https://github.com/mcutter11) - Main Dev
 
 OpenAI GPT Astra 6.3 - Dev
 
