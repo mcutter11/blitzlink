@@ -5,7 +5,11 @@
 #include <string_view>
 
 namespace dip {
+#ifdef BLITZLINK_LOOPBACK_TEST
+inline uint16_t defaultPort=27042; // Selected by the loopback test only.
+#else
 constexpr uint16_t defaultPort=27042;
+#endif
 constexpr size_t maxGame=1<<20;
 inline std::string hex(const auto& bytes){
     std::string result;
@@ -32,12 +36,31 @@ inline bool inviteAddress(const std::string& ip){
 #endif
     return publicIPv4(ip);
 }
-inline Id number(std::string_view s,int base=10){
-    Id n{};
-    auto end=s.data()+s.size();
-    auto r=std::from_chars(s.data(),end,n,base);
-    return r.ec==std::errc{} && r.ptr==end?n:0;
-}
+// A short invite is a public locator, not a secret. The normal encrypted
+// handshake authenticates the password before sending the lobby offer.
+struct InviteKeys {
+    std::array<uint8_t,5> seed{};
+    Key traffic{};
+    bool ready{};
+    ~InviteKeys(){SecureZeroMemory(traffic.data(),traffic.size());}
+    static bool validPassword(std::string_view password){
+        if(password.empty() || password.size()>96 || password.find('\0')!=password.npos) return false;
+        if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,password.data(),int(password.size()),nullptr,0)) return false;
+        return std::count_if(password.begin(),password.end(),[](unsigned char c){return (c&0xc0)!=0x80;})<=24;
+    }
+    bool prepare(Key fresh,std::string_view password){
+        ready=false; SecureZeroMemory(traffic.data(),traffic.size());
+        if(!validPassword(password)) return false;
+        std::copy_n(fresh.begin(),seed.size(),seed.begin());
+        uint8_t salt[]={'B','l','i','t','z','l','i','n','k','3',0,0,0,0,0};
+        memcpy(salt+10,seed.data(),seed.size());
+        wire::Algorithms alg;
+        ready=BCryptDeriveKeyPBKDF2(alg.hmac,
+            reinterpret_cast<PUCHAR>(const_cast<char*>(password.data())),ULONG(password.size()),
+            salt,sizeof(salt),600000,traffic.data(),ULONG(traffic.size()),0)>=0;
+        return ready;
+    }
+};
 struct Invite {
     std::string ip;
     uint16_t port{};
@@ -52,69 +75,37 @@ struct Invite {
         if(bits) s+=digits[(value<<(6-bits))&63];
         return s;
     }
-    static bool derive(wire::Cipher& cipher,const wire::Algorithms& alg,Key salt,std::string_view password){
-        // Plain share codes carry all the key material. Only a separately
-        // shared password provides confidentiality to someone holding a code.
-        Key wrapping=salt;
-        if(!password.empty() && BCryptDeriveKeyPBKDF2(alg.hmac,
-            reinterpret_cast<PUCHAR>(const_cast<char*>(password.data())),ULONG(password.size()),
-            salt.data(),16,600000,wrapping.data(),16,0)<0) return false;
-        wire::Hello domain{'H','O','I','4','-','I','N','V',1,uint8_t(!password.empty())};
-        std::copy(salt.begin(),salt.end(),domain.begin()+10);
-        bool ok=cipher.derive(alg,wrapping,domain,{},'I');
-        SecureZeroMemory(wrapping.data(),wrapping.size());
-        return ok;
+    static std::string_view trim(std::string_view text){
+        auto start=text.find_first_not_of(" \t\r\n");
+        if(start==text.npos) return {};
+        return text.substr(start,text.find_last_not_of(" \t\r\n")-start+1);
     }
-    std::string code(std::string_view password={})const{
-        if(!ipv4(ip) || !port) return {};
-        IN_ADDR addr{};
-        if(InetPtonA(AF_INET,ip.c_str(),&addr)!=1) return {};
-        Bytes body(6);
-        memcpy(body.data(),&addr,4);body[4]=uint8_t(port>>8);body[5]=uint8_t(port);
-        body.insert(body.end(),key.begin(),key.end());
-        auto salt=randomKey();
-        Bytes record(salt.begin(),salt.end());
-        wire::Algorithms alg;wire::Cipher cipher;
-        if(!derive(cipher,alg,salt,password) || !cipher.append(record,1,body)) return {};
-        return (password.empty()?"H4-":"H4P-")+encode(record);
+    // Nine bytes encoded as twelve URL-safe characters. TCP port is fixed.
+    static std::string compact(const std::string& address,const InviteKeys& keys){
+        IN_ADDR a{};
+        if(!keys.ready || !inviteAddress(address) || InetPtonA(AF_INET,address.c_str(),&a)!=1) return {};
+        Bytes data(9);
+        memcpy(data.data(),keys.seed.data(),5);memcpy(data.data()+5,&a,4);
+        return encode(data);
     }
     bool parse(std::string_view text,std::string_view password={}){
-        if(text.starts_with("H4-") || text.starts_with("H4P-")){
-            bool locked=text.starts_with("H4P-");
-            if(locked && password.empty()) return false;
-            text.remove_prefix(locked?4:3);
-            if(text.size()!=79) return false;
-            Bytes record;unsigned bits=0,value=0;
-            for(auto c:text){
-                auto n=digits.find(c);
-                if(n==digits.npos) return false;
+        text=trim(text);
+        if(text.size()==12){
+            if(!InviteKeys::validPassword(password)) return false;
+            Bytes data;unsigned bits=0,value=0;
+            for(char ch:text){
+                auto n=digits.find(ch);if(n==digits.npos) return false;
                 value=(value<<6)|unsigned(n);bits+=6;
-                if(bits>=8){bits-=8;record.push_back(uint8_t(value>>bits));}
+                if(bits>=8){bits-=8;data.push_back(uint8_t(value>>bits));}
             }
-            if(record.size()!=59 || encode(record)!=text) return false;
-            Key salt{};std::copy_n(record.begin(),16,salt.begin());
-            wire::Algorithms alg;wire::Cipher cipher;Bytes body;
-            if(!derive(cipher,alg,salt,locked?password:std::string_view{}) ||
-               !cipher.unpack(record.data()+16,record.size()-16,body) ||
-               body.size()!=23 || body.front()!=1) return false;
-            char address[16]{};
-            IN_ADDR addr{};memcpy(&addr,body.data()+1,4);
-            if(!InetNtopA(AF_INET,&addr,address,sizeof(address)) || !ipv4(address)) return false;
-            ip=address;port=uint16_t((unsigned(body[5])<<8)|body[6]);
-            std::copy_n(body.begin()+7,16,key.begin());return port!=0;
+            IN_ADDR a{};memcpy(&a,data.data()+5,4);char address[16]{};
+            if(!InetNtopA(AF_INET,&a,address,sizeof(address)) || !inviteAddress(address)) return false;
+            Key seed{};std::copy_n(data.begin(),5,seed.begin());
+            InviteKeys keys;
+            if(!keys.prepare(seed,password)) return false;
+            ip=address;port=defaultPort;key=keys.traffic;return true;
         }
-        // Older hosts can still send IPv4:port#key.
-        auto c=text.find(':'),h=text.find('#');
-        if(c==text.npos || h==text.npos || h<=c+1 || text.size()-h!=33) return false;
-        auto n=number(text.substr(c+1,h-c-1));
-        if(!n || n>65535 || !ipv4(ip=std::string(text.substr(0,c)))) return false;
-        port=uint16_t(n);
-        for(size_t i=0;i<16;++i){
-            auto s=text.substr(h+1+2*i,2);
-            if(s.find_first_not_of("0123456789abcdefABCDEF")!=s.npos) return false;
-            key[i]=uint8_t(number(s,16));
-        }
-        return true;
+        return false;
     }
 };
 inline void put(Bytes& v,Id x,unsigned count=8){
@@ -197,23 +188,24 @@ struct Session {
         return lobby && me && api.self()==me && api.owner(lobby)==owner &&
             api.server(lobby)==server && api.member(lobby,me) && api.member(lobby,owner);
     }
-    bool host(Id id,uint16_t port=defaultPort,bool local=false){
+    bool host(Id id,uint16_t port=defaultPort,bool local=false,const Key* sessionKey=nullptr){
         auto user=api.self();
         if(!id || !user || api.owner(id)!=user || !api.member(id,user) || !api.server(id))
             return false;
-        stop(); me=owner=user; lobby=id; server=api.server(id); key=randomKey();
+        stop(); me=owner=user; lobby=id; server=api.server(id); key=sessionKey?*sessionKey:randomKey();
         if(!wire.listen(port,key,local)){stop("Cannot listen. Check the TCP port.");return false;}
         hosting=verified=true; status="Listening. Share the invite privately.";return true;
     }
-    std::string invite(const std::string& ip,std::string_view password={})const{
-        if(!hosting || !inviteAddress(ip)) return {};
-        return Invite{ip,wire.port(),key}.code(password);
-    }
     bool join(const std::string& text,std::string_view password={}){
+        if(Invite::trim(text).size()!=12){
+            status="Enter a 12-character invite code.";return false;
+        }
+        if(!InviteKeys::validPassword(password)){
+            status="Enter the host's password (1-24 characters).";return false;
+        }
         Invite info;
         if(!info.parse(text,password) || !inviteAddress(info.ip)){
-            status=text.starts_with("H4P-")?"Check the protected code and its password.":"Paste a valid, complete invite.";
-            return false;
+            status="Invalid invite. Check the 12-character code.";return false;
         }
         stop(); me=api.self();
         if(!me || !wire.connect(info.ip,info.port,info.key)){stop("Cannot connect to host.");return false;}

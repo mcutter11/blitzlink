@@ -4,9 +4,12 @@ Experimental mod for Hearts of Iron IV on Windows x64, version 1.20.2.1.
 
 Run the launcher from any folder. It finds the game by itself.
 
-Press **F1** while HOI4 or the panel has focus to show or hide Blitzlink. Select Host or Join. The rest is pretty self explanatory. 
+Use the same build on both PCs. This version uses 12-character invites and a required password. Older invite formats are incompatible. Steam still handles lobby membership.
 
-The mod uses its own game code just like vanilla hoi4 that you send to people. The vanilla hoi4 codes do not work anymore all clients must use the mod and its game codes to join.
+1. **Host** ? Open F1, choose a unique password of 1?24 characters and click Host. Create the multiplayer lobby in HOI4. Reopen F1 and copy the code.
+2. **Join** ? Open Multiplayer and press F1. Enter the case-sensitive code and password, then click Join. HOI4 may also ask for its own lobby password.
+
+Share the code privately and send the password separately. The code encodes the host's public address. Anyone with the code can recover it. Use a long, unique password because short passwords are easy to guess. Gameplay uses AES-256-GCM over direct TCP. Hosts use ipify over HTTPS to find their public address.
 
 Blitzlink is compatible with all mods. Report any issues here.
 
@@ -61,6 +64,10 @@ python -B build.py --game-dir "C:\Games\Hearts of Iron IV"
 ~~~
 
 If the source folder is directly inside your HOI4 folder, simply run `python -B build.py`. The script compiles the bundled C library, builds the C++20 adapter, embeds it in the launcher, and runs tests/check_build.py. A successful build finishes by printing the SHA-256 of **build/Blitzlink.exe**. Building never starts the game or installs the launcher.
+
+## Package for the Microsoft Store
+
+After building the launcher, run `python -B store/package.py` from the repository root with the Windows App Certification Kit installed. The script checks the package contents and Blitzlink identity. The unsigned MSIX in store/dist/UPLOAD-TO-MICROSOFT is for Partner Center submission.
 
 ## Is This a Virus?
 

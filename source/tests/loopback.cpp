@@ -33,16 +33,22 @@ int main()try{
     Mock a(1,proofs),b(2,proofs);
     Session h(a),c(b);
     CHECK(!c.host(100,0,true));
-    CHECK(h.host(100,0,true));
-    auto invite=h.invite("127.0.0.1"); CHECK(inv.parse(invite));
-    CHECK(invite.starts_with("H4-") && invite.find("127.0.0.1")==invite.npos);
-    CHECK(inv.ip=="127.0.0.1" && inv.port==h.wire.port() && inv.key==h.key);
-    CHECK(invite!=h.invite("127.0.0.1"));
-    auto locked=h.invite("127.0.0.1","correct horse battery staple");
-    CHECK(locked.starts_with("H4P-") && !inv.parse(locked) && !inv.parse(locked,"other password"));
-    CHECK(inv.parse(locked,"correct horse battery staple") && inv.key==h.key);
-    CHECK(inv.parse("127.0.0.1:27042#"+hex(h.key)) && inv.key==h.key);
-    CHECK(inv.parse(invite));
+    InviteKeys keys;
+    CHECK(!keys.prepare(randomKey(),""));
+    CHECK(!keys.prepare(randomKey(),std::string(25,'x')));
+    CHECK(InviteKeys::validPassword(" "));
+    std::string unicode;
+    for(int i=0;i<24;++i) unicode+="\xf0\x9f\x98\x80";
+    CHECK(InviteKeys::validPassword(unicode) && !InviteKeys::validPassword(unicode+"x"));
+    std::string pass(24,'z');
+    CHECK(keys.prepare(randomKey(),pass));
+    auto invite=Invite::compact("127.0.0.1",keys);
+    CHECK(invite.size()==12 && Invite::compact("127.0.0.1",keys)==invite);
+    CHECK(!inv.parse(invite) && !inv.parse(invite,pass+"x"));
+    CHECK(!inv.parse(invite+"A",pass) && !inv.parse(invite.substr(1),pass));
+    CHECK(inv.parse(" \r\n"+invite+"  ",pass));
+    CHECK(inv.key==keys.traffic && inv.port==defaultPort && inv.ip=="127.0.0.1");
+    CHECK(h.host(100,0,true,&keys.traffic));defaultPort=h.wire.port();
     auto wait=[&](auto done){
         auto deadline=GetTickCount64()+6000;
         while(!done()){
@@ -50,10 +56,13 @@ int main()try{
             if(GetTickCount64()>deadline) throw std::runtime_error("timeout: "+h.status+" / "+c.status);
         }
     };
-    auto wrong=invite;wrong.back()=wrong.back()=='0'?'1':'0';
-    CHECK(!c.join(wrong));CHECK(h.peers.empty());
-    inv.key[0]^=1;CHECK(c.join(inv.code()));wait([&]{return !c.me;});CHECK(h.peers.empty());
-    b.joined=false;c.join(invite);wait([&]{return c.lobby==100;});
+    CHECK(!c.join(invite));CHECK(!c.join(invite,pass+"x"));
+    auto wrong=invite;wrong[0]='!';CHECK(!c.join(wrong,pass));
+    CHECK(c.join(invite,"bad password"));wait([&]{return !c.me;});
+    CHECK(h.peers.empty() && !c.lobby && !c.verified);
+    wrong[0]=invite[0]=='A'?'B':'A';
+    CHECK(c.join(wrong,pass));wait([&]{return !c.me;});CHECK(h.peers.empty());
+    b.joined=false;CHECK(c.join(invite,pass));wait([&]{return c.lobby==100;});
     CHECK(!c.verified && c.notices.front().type==333);
     CHECK(c.send({false,10},"hello",5,7));
     CHECK(!h.packetCount);b.joined=true;
@@ -140,6 +149,6 @@ int main()try{
         if(root.filename()==L"Hearts of Iron IV") CHECK(package::localGame(root.parent_path())==root);
     }
     CHECK(package::localGame(std::filesystem::current_path()/"build").empty());
-    std::cout<<"PASS: portable folder discovery, opaque and password-protected invites, legacy codes\n";
+    std::cout<<"PASS: portable folder discovery, 12-character codes, password limits, rejected incorrect credentials\n";
     std::cout<<"PASS: invites, tampering, replay, wrong key, lobby proof, early packets, channels, 1 MiB, local host, disconnect and file cleanup\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

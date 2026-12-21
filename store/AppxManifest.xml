@@ -1,0 +1,23 @@
+﻿<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap rescap">
+  <Identity Name="McUtter11.Blitzlink" Publisher="CN=1B1E6FA4-96AA-43C8-AE6C-E07878C070C8" Version="1.0.3.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>Blitzlink</DisplayName>
+    <PublisherDisplayName>McUtter11</PublisherDisplayName>
+    <Description>Unofficial multiplayer launcher for Hearts of Iron IV. Requires Steam and the supported game installation.</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Resources><Resource Language="en-us"/></Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Applications>
+    <Application Id="Blitzlink" Executable="Blitzlink.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Blitzlink" Description="Direct multiplayer for Hearts of Iron IV"
+        BackgroundColor="#1B2225" Square44x44Logo="Assets\Small.png" Square150x150Logo="Assets\Medium.png"/>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>

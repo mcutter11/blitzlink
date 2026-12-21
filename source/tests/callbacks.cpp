@@ -94,7 +94,8 @@ int main(){
     Enter enter{99,0,0,{},1};
     static_cast<Callback*>(observers.at(504))->run(&enter);
     assert(app->panel.candidate==99);
-    assert(app->session.host(99,0,true));
+    assert(app->panel.keys.prepare(randomKey(),"x"));
+    assert(app->session.host(99,0,true,&app->panel.keys.traffic));
     Request request,other;
     request.flags=2;
     DirectRegister(request.handle(),1202);DirectRegister(other.handle(),1202);
@@ -120,15 +121,17 @@ int main(){
     auto visible=[&](int id){return (GetWindowLongPtrA(GetDlgItem(panel.window,id),GWL_STYLE)&WS_VISIBLE)!=0;};
     assert(!visible(Panel::Action) && visible(Panel::Copy) && !visible(Panel::Input));
     assert(visible(Panel::Upnp) && panel.automatic && panel.tooltip);
-    assert(visible(Panel::HostPassword) && !visible(Panel::Password));
+    assert(!visible(Panel::HostPassword) && !visible(Panel::Password));
     assert(SendMessageA(panel.tooltip,TTM_GETTOOLCOUNT,0,0)==1);
-    assert(SendDlgItemMessageA(panel.window,Panel::Input,EM_GETPASSWORDCHAR,0,0));
+    assert(SendDlgItemMessageA(panel.window,Panel::Password,EM_GETPASSWORDCHAR,0,0));
     auto copyButton=GetDlgItem(panel.window,Panel::Copy);
     assert(!IsWindowEnabled(copyButton));
     for(auto ip:{"127.0.0.1","192.168.1.2","172.31.255.1","10.0.0.1","100.64.0.1",
                  "169.254.1.2","198.18.0.1","203.0.113.7","224.0.0.1","invalid"}){
-        assert(!publicIPv4(ip) && panel.s.invite(ip).empty());
-        assert(!panel.s.join(Invite{ip,27042,panel.s.key}.code()));
+        assert(!publicIPv4(ip) && Invite::compact(ip,panel.keys).empty());
+        IN_ADDR bad{};InetPtonA(AF_INET,ip,&bad);
+        Bytes raw(9);memcpy(raw.data()+5,&bad,4);
+        assert(!panel.s.join(Invite::encode(raw),"x"));
         assert(!panel.s.join(std::string(ip)+":27042#"+hex(panel.s.key)));
     }
     panel.fetchAddress=[](){return std::string("192.168.1.2");};
@@ -138,6 +141,9 @@ int main(){
     panel.updateLookup(15001);assert(!panel.lookup.valid());
     panel.updateLookup(15002);panel.lookup.wait();panel.updateLookup(15003);panel.sync();
     assert(panel.address=="8.8.8.8" && IsWindowEnabled(copyButton));
+    Invite decoded;
+    assert(panel.cachedInvite.size()==12 && decoded.parse(panel.cachedInvite,"x"));
+    assert(decoded.ip==panel.address && decoded.key==panel.s.key);
     assert(panel.lastStatus.find(panel.address)==std::string::npos);
     std::cout<<"PASS: automatic lookup, private invite rejection, retry and masked input\n";
     panel.command(Panel::Upnp);assert(!panel.automatic);
@@ -149,12 +155,38 @@ int main(){
     panel.command(Panel::Stop);assert(panel.address.empty());
     panel.set(Panel::Input,"invalid");
     SendDlgItemMessageA(panel.window,Panel::Action,BM_CLICK,0,0);
-    assert(panel.lastStatus=="Paste a valid, complete invite.");
+    assert(panel.lastStatus=="Enter a 12-character invite code.");
     panel.command(Panel::HostTab);
     assert(!visible(Panel::Input) && !visible(Panel::Password) && panel.value(Panel::Action)=="Host");
     RECT action{};GetWindowRect(GetDlgItem(panel.window,Panel::Action),&action);
     assert(action.right-action.left==panel.px(452));
+    assert(visible(Panel::HostPassword) && visible(Panel::ShowPassword));
+    panel.expanded=true;panel.panelCursor=LoadCursorA(nullptr,IDC_ARROW);
+    for(int id:{Panel::Action,Panel::HostPassword,Panel::ShowPassword,Panel::HostTab}){
+        auto child=GetDlgItem(panel.window,id);
+        assert(SendMessageA(child,WM_SETCURSOR,WPARAM(child),MAKELPARAM(HTCLIENT,WM_MOUSEMOVE))==TRUE);
+        assert(GetCursor()==panel.panelCursor);
+    }
+    panel.expanded=false;
+    panel.set(Panel::HostPassword,std::string(25,'x'));panel.command(Panel::Action);assert(!panel.armed);
+    panel.command(Panel::ShowPassword);
+    assert(!SendDlgItemMessageA(panel.window,Panel::HostPassword,EM_GETPASSWORDCHAR,0,0));
+    SetDlgItemTextW(panel.window,Panel::HostPassword,L"my long \u00e9xample");
     panel.command(Panel::Action);
+    assert(panel.keys.ready && !visible(Panel::HostPassword) && !visible(Panel::Action));
+    assert(panel.value(Panel::HostPassword).empty());
+    auto protectedInvite=Invite::compact("8.8.8.8",panel.keys);
+    assert(protectedInvite.size()==12 && !decoded.parse(protectedInvite));
+    assert(decoded.parse(protectedInvite,"wrong password") && decoded.key!=panel.keys.traffic);
+    assert(decoded.parse(protectedInvite,"my long \xc3\xa9xample") && decoded.key==panel.keys.traffic);
+    panel.command(Panel::Stop);panel.command(Panel::JoinTab);
+    panel.set(Panel::Input,protectedInvite);panel.command(Panel::Action);
+    assert(panel.lastStatus=="Enter the host's password (1-24 characters).");
+    panel.command(Panel::HostTab);panel.command(Panel::Action);
+    assert(!panel.armed && !panel.keys.ready);
+    panel.set(Panel::HostPassword,"1");panel.command(Panel::Action);
+    assert(panel.keys.ready);
+    std::cout<<"PASS: stable control cursor, host password and compact invite\n";
     assert(panel.armed && panel.value(Panel::Action)=="Host");
     RECT rect{};GetClientRect(panel.window,&rect);
     assert(rect.right==panel.px(492) && rect.bottom==panel.px(432));

@@ -1,0 +1,5 @@
+/source/build/
+/store/dist/
+/store/build/
+/local-test/
+__pycache__/

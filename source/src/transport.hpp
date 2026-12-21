@@ -328,7 +328,7 @@ class Transport {
                 if(service(*it,now)){++it;continue;}
                 std::lock_guard lock(guard);
                 if(it->established || it->client)
-                    incoming.push_back({it->established?Event::Closed:Event::Error,it->id,{},"Check the host address and invite key."});
+                    incoming.push_back({it->established?Event::Closed:Event::Error,it->id,{},"Check the code, password and host connection."});
                 if(auto q=outgoing.find(it->id);q!=outgoing.end()){
                     txBytes-=q->second.bytes; outgoing.erase(q);
                 }

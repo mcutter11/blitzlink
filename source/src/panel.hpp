@@ -41,6 +41,10 @@ struct Panel {
     std::future<std::string> lookup;
     std::string address,lastStatus;
     Key hostingKey{};
+    InviteKeys keys{};
+    std::string cachedInvite;
+    HCURSOR panelCursor{};
+    bool reveal{};
     Id retryLookup{};
     bool staleLookup{};
     std::string (*fetchAddress)()=publicAddress;
@@ -49,7 +53,7 @@ struct Panel {
     static constexpr COLORREF background=RGB(27,34,37),ink=RGB(16,22,25),
         cream=RGB(241,239,226),muted=RGB(178,192,194),gold=RGB(234,199,131),
         green=RGB(130,221,173),edge=RGB(64,78,81);
-    enum {HostTab=501,JoinTab,Input,Action,Password,Copy,Stop,Hide,Upnp,HostPassword};
+    enum {HostTab=501,JoinTab,Input,Action,Password,Copy,Stop,Hide,Upnp,HostPassword,ShowPassword};
     explicit Panel(Session& session):s(session){}
     ~Panel(){
         if(window && IsWindow(window)) DestroyWindow(window);
@@ -58,6 +62,16 @@ struct Panel {
     }
     int px(int n)const{return MulDiv(n,dpi,96);}
     std::string value(int id){
+        if(id==Password || id==HostPassword){
+            wchar_t buf[256]{};
+            int n=GetDlgItemTextW(window,id,buf,256);
+            if(!n) return {};
+            char utf8[1024]{};
+            int len=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,buf,n,utf8,sizeof(utf8),nullptr,nullptr);
+            SecureZeroMemory(buf,sizeof(buf));
+            if(!len) throw std::runtime_error("Invalid password");
+            std::string result(utf8,len);SecureZeroMemory(utf8,sizeof(utf8));return result;
+        }
         char buf[256]{};GetDlgItemTextA(window,id,buf,sizeof(buf));return buf;
     }
     void set(int id,const std::string& text){
@@ -82,6 +96,27 @@ struct Panel {
             if(window) InvalidateRect(window,nullptr,FALSE);
         }
     }
+    bool prepareHost(){
+        auto pass=value(HostPassword);
+        if(!InviteKeys::validPassword(pass)){
+            s.status="Choose a password with 1-24 characters.";
+            SetFocus(GetDlgItem(window,HostPassword));return false;
+        }
+        bool ok=keys.prepare(randomKey(),pass);
+        SecureZeroMemory(pass.data(),pass.size());
+        if(!ok){s.status="Could not prepare the invite. Try again.";return false;}
+        cachedInvite.clear();set(HostPassword,"");reveal=false;
+        armed=true;retry=0;s.status="Waiting for your HOI4 lobby. Use Multiplayer > Host.";
+        return true;
+    }
+    void maskPasswords(){
+        for(int id:{HostPassword,Password}){
+            auto edit=GetDlgItem(window,id);
+            SendMessageW(edit,EM_SETPASSWORDCHAR,reveal?0:0x25CF,0);
+            InvalidateRect(edit,nullptr,TRUE);
+        }
+        set(ShowPassword,reveal?"Hide":"Show");
+    }
     void sync(bool force=false){
         bool hosting=s.hosting && !joining;
         bool changed=force || lastHost!=hosting || lastActive!=active();
@@ -90,15 +125,18 @@ struct Panel {
             auto show=[&](int id,bool visible){
                 ShowWindow(GetDlgItem(window,id),visible?SW_SHOWNA:SW_HIDE);
             };
-            show(Copy,hosting);show(Action,!hosting);
-            show(Password,joining);show(HostPassword,hosting);show(Upnp,!joining);
+            show(Copy,hosting);show(Action,joining || (!hosting && !armed));
+            show(Password,joining);show(HostPassword,!joining && !hosting && !armed);
+            show(ShowPassword,joining || (!hosting && !armed));show(Upnp,!joining);
             show(Input,joining);
-            bool wide=!joining && !hosting;
-            MoveWindow(GetDlgItem(window,Action),px(wide?20:358),px(159),px(wide?452:114),px(32),TRUE);
+            maskPasswords();
+            MoveWindow(GetDlgItem(window,ShowPassword),px(358),px(joining?215:159),px(114),px(32),TRUE);
+            MoveWindow(GetDlgItem(window,Action),px(joining?358:20),px(joining?159:210),
+                       px(joining?114:452),px(32),TRUE);
             for(int id:{HostTab,JoinTab,Action,Upnp}) InvalidateRect(GetDlgItem(window,id),nullptr,FALSE);
         }
         set(Action,joining?"Join":"Host");
-        EnableWindow(GetDlgItem(window,Copy),hosting && hostingKey==s.key && !address.empty());
+        EnableWindow(GetDlgItem(window,Copy),hosting && hostingKey==s.key && !cachedInvite.empty());
         set(Upnp,automatic?"UPnP   ON":"UPnP   OFF");
 
 
@@ -121,9 +159,12 @@ struct Panel {
     void toggle(){
         expanded=!expanded;
         if(expanded){
+            panelCursor=GetForegroundWindow()==game?GetCursor():nullptr;
+            if(!panelCursor) panelCursor=LoadCursorA(nullptr,IDC_ARROW);
             sync(true);ShowWindow(window,SW_SHOWNORMAL);SetForegroundWindow(window);
-            SetFocus(GetDlgItem(window,joining?Input:s.hosting?HostPassword:Action));
+            SetFocus(GetDlgItem(window,joining?Input:s.hosting?Copy:armed?Hide:HostPassword));
         } else {
+            reveal=false;maskPasswords();
             bool focus=GetForegroundWindow()==window;
             ShowWindow(window,SW_HIDE);
             if(focus) SetForegroundWindow(game);
@@ -138,14 +179,19 @@ struct Panel {
         if(!s.hosting || hostingKey!=s.key){
             staleLookup=lookup.valid();
             hostingKey=s.hosting?s.key:Key{};
-            address.clear();retryLookup=0;
+            address.clear();cachedInvite.clear();retryLookup=0;
+            if(!s.hosting && !armed) keys=InviteKeys{};
         }
         if(lookup.valid()){
             if(lookup.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
             std::string result;
             try{result=lookup.get();}catch(...){}
             if(!staleLookup && s.hosting){
-                if(publicIPv4(result)) address=std::move(result);
+                if(publicIPv4(result) && keys.traffic==s.key){
+                    address=std::move(result);
+                    cachedInvite=Invite::compact(address,keys);
+                    if(cachedInvite.empty()) s.status="Invite failed. Disconnect and host again.";
+                }
                 else retryLookup=now+15000;
                 if(window) InvalidateRect(window,nullptr,FALSE);
             }
@@ -158,31 +204,33 @@ struct Panel {
     }
     void command(int id){
         switch(id){
-        case HostTab:joining=false;break;
-        case JoinTab:joining=true;break;
+        case HostTab:joining=false;reveal=false;break;
+        case JoinTab:joining=true;reveal=false;break;
+        case ShowPassword:reveal=!reveal;maskPasswords();return;
         case Upnp:
             automatic=!automatic;routerUpdate();break;
         case Action:
             if(joining){
                 if(s.hosting){s.status="Disconnect before joining another host.";break;}
-                armed=false;
-                if(s.join(value(Input),value(Password))){
-                    set(Password,"");if(expanded){toggle();return;}
+                if(armed){s.status="Disconnect before joining another host.";break;}
+                auto code=value(Input);
+                if(Invite::trim(code).size()==12 && !InviteKeys::validPassword(value(Password))){
+                    s.status="Enter the host's password (1-24 characters).";SetFocus(GetDlgItem(window,Password));break;
+                }
+                if(s.join(code,value(Password))){
+                    reveal=false;set(Password,"");if(expanded){toggle();return;}
                 }
             } else if(!s.hosting){
                 if(s.me){s.status="Disconnect before hosting.";break;}
-                armed=true;retry=0;s.status="Waiting for your HOI4 lobby. Use Multiplayer > Host.";
+                if(!armed) prepareHost();
             }
             break;
         case Copy:
-            if(!s.hosting || hostingKey!=s.key || address.empty()) break;
-            if(!value(HostPassword).empty() && value(HostPassword).size()<12){
-                s.status="Use at least 12 characters or leave the password empty.";break;
-            }
-            s.status=copy(s.invite(address,value(HostPassword)))?
-                (value(HostPassword).empty()?"Invite copied. Share it privately.":"Protected code copied. Send the password separately."):
+            if(!s.hosting || hostingKey!=s.key || cachedInvite.empty()) break;
+            s.status=copy(cachedInvite)?
+                "Invite copied. Send the password separately.":
                 "Unable to copy invite. Check the clipboard.";break;
-        case Stop:armed=false;candidate=0;s.stop();routerUpdate();updateLookup(GetTickCount64());
+        case Stop:armed=reveal=false;candidate=0;s.stop();routerUpdate();updateLookup(GetTickCount64());
             set(Input,"");set(Password,"");set(HostPassword,"");break;
         case Hide:if(expanded) toggle();return;
         }
@@ -218,21 +266,22 @@ struct Panel {
         label(14,46,active()?(s.hosting?"HOST":"CLIENT"):"TCP 27042",active()?green:muted,
             bold,DT_RIGHT|DT_SINGLELINE|DT_VCENTER,238);
         if(joining){
-            label(60,132,"Open Multiplayer, paste your host's complete invite below and click Join. A private lobby may also require a Steam invitation.",cream,regular);
-            label(137,156,"Paste the full invite code",muted,small);
-            label(194,213,"Invite password",muted,small);
+            label(60,132,"Open Multiplayer, enter the code and password from your host, then click Join. Codes and passwords are case-sensitive.",cream,regular);
+            label(137,156,"Invite code (12 characters)",muted,small);
+            label(194,213,"Invite password (1-24 characters)",muted,small);
             label(255,304,"The panel hides when connecting. Press F1 to check progress or see any error.",muted,regular);
         } else if(s.hosting){
-            bool ready=hostingKey==s.key && !address.empty();
-            label(60,187,ready?"Invite ready. Share it privately.":retryLookup?
+            bool ready=hostingKey==s.key && !cachedInvite.empty();
+            label(60,145,ready?cachedInvite.c_str():retryLookup?
                 "Could not prepare invite. Retrying automatically...":"Preparing your invite...",
                 ready?green:gold,bold,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
-            label(194,213,"Optional invite password  (12+ characters, send separately)",muted,small);
+            label(150,195,"Share this code privately. Send the password separately.",muted,regular);
+        } else if(armed){
+            label(60,146,"Press F1 to hide this panel, then choose Multiplayer > Host in HOI4. Open F1 again once the lobby is ready.",cream,regular);
+            label(155,240,"Invite password set. Disconnect to change it.",muted,regular);
         } else {
-            label(60,132,armed?"Next, press F1 and click Host in HOI4's Multiplayer menu. Choose Friends Only or set a password. Press F1 again once you are in the lobby.":
-                "Click Host here, then select Multiplayer > Host in HOI4. Choose Friends Only or set a password.",cream,regular);
-            label(202,249,armed?"Waiting for HOI4 to open your lobby. Your private invite will appear here automatically.":
-                "After the lobby opens, press F1 to get your private invite.",muted,regular);
+            label(60,120,"Choose a unique invite password. Longer passwords are harder to guess. This is separate from the HOI4 lobby password.",cream,regular);
+            label(132,155,"Invite password (required, 1-24 characters)",muted,small);
         }
         if(!joining) label(253,304,routerStatus.empty()?
             (automatic?"Automatic TCP 27042 forwarding while hosting":"Manual TCP 27042 forwarding"):routerStatus.c_str(),
@@ -245,7 +294,13 @@ struct Panel {
         auto self=reinterpret_cast<Panel*>(GetWindowLongPtrA(w,GWLP_USERDATA));
         if(self) try{
             switch(m){
+            case WM_SETCURSOR:
+                if(self->expanded && LOWORD(lp)==HTCLIENT && self->panelCursor){
+                    SetCursor(self->panelCursor);return TRUE;
+                }
+                break;
             case WM_COMMAND:
+                if(LOWORD(wp)==Input && HIWORD(wp)==EN_CHANGE) InvalidateRect(w,nullptr,FALSE);
                 if(HIWORD(wp)==BN_CLICKED){self->command(LOWORD(wp));return 0;}
                 break;
             case WM_ERASEBKGND:return 1;
@@ -277,10 +332,17 @@ struct Panel {
         game=nullptr;EnumWindows(locate,reinterpret_cast<LPARAM>(&game));
         if(game) build(game);
     }
+    static LRESULT CALLBACK controlCursor(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
+        auto self=reinterpret_cast<Panel*>(data);
+        if(m==WM_SETCURSOR && self->expanded && self->panelCursor){
+            SetCursor(self->panelCursor);return TRUE;
+        }
+        return DefSubclassProc(w,m,wp,lp);
+    }
     void build(HWND owner){
         game=owner;
         WNDCLASSA wc{};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);
-        wc.hCursor=LoadCursorA(nullptr,IDC_ARROW);wc.lpszClassName="HOI4.DirectIP.ControlPanel.1";
+        wc.hCursor=nullptr;wc.lpszClassName="HOI4.DirectIP.ControlPanel.1";
         if(!RegisterClassA(&wc) && GetLastError()!=ERROR_CLASS_ALREADY_EXISTS) return;
         RECT area{};GetClientRect(game,&area);
         POINT p{0,0};ClientToScreen(game,&p);
@@ -304,9 +366,12 @@ struct Panel {
         SetWindowLongPtrA(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
         auto control=[&](int id,const char* label,int x,int y,int width){
             bool edit=id==HostPassword || id==Password || id==Input;
-            DWORD flags=edit?WS_BORDER|ES_AUTOHSCROLL|ES_PASSWORD:BS_OWNERDRAW;
-            HWND child=CreateWindowExA(0,edit?"EDIT":"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|flags,
+            DWORD flags=edit?WS_BORDER|ES_AUTOHSCROLL|(id==Input?0:ES_PASSWORD):BS_OWNERDRAW;
+            HWND child=edit?CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|flags,
+                px(x),px(y),px(width),px(32),window,reinterpret_cast<HMENU>(INT_PTR(id)),wc.hInstance,nullptr):
+                CreateWindowExA(0,"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|flags,
                 px(x),px(y),px(width),px(32),window,reinterpret_cast<HMENU>(INT_PTR(id)),wc.hInstance,nullptr);
+            SetWindowSubclass(child,controlCursor,1,reinterpret_cast<DWORD_PTR>(this));
             SendMessageA(child,WM_SETFONT,WPARAM(edit?regular:bold),TRUE);
             if(edit){
                 SendMessageA(child,EM_SETLIMITTEXT,200,0);
@@ -316,8 +381,9 @@ struct Panel {
         control(HostTab,"Host",20,14,100);control(JoinTab,"Join",124,14,100);
         control(Input,"",20,159,330);
         control(Action,"Host",358,159,114);
-        control(HostPassword,"",20,215,330);control(Password,"",20,215,330);
-        control(Copy,"Copy invite",358,215,114);
+        control(HostPassword,"",20,159,330);control(Password,"",20,215,330);
+        control(Copy,"Copy invite",20,210,452);
+        control(ShowPassword,"Show",358,159,114);
         control(Upnp,"UPnP   ON",20,255,125);
         INITCOMMONCONTROLSEX init{sizeof(init),ICC_WIN95_CLASSES};
         InitCommonControlsEx(&init);
@@ -345,7 +411,10 @@ struct Panel {
         }
         if(armed && candidate && now>=retry){
             retry=now+500;
-            if(s.host(candidate) || (s.me==0 && s.status.starts_with("Cannot listen"))) armed=false;
+            if(s.host(candidate,defaultPort,false,&keys.traffic) || (s.me==0 && s.status.starts_with("Cannot listen"))){
+                armed=false;
+                if(window && expanded) sync(true);
+            }
         }
         if(now<refresh) return;
         refresh=now+200;
