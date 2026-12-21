@@ -1,21 +1,18 @@
-MIT License
-
 Copyright (c) 2026 Utter
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+You may use and modify this software and share original or modified
+copies free of charge, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. You must include this license and the copyright notice above with
+   every copy you share, including modified copies.
+2. You may credit yourself for your own changes, but you may not
+   claim authorship of the original software.
+3. You may not sell, rent, or charge for access to the software or
+   modified versions, including as part of a paid bundle, without
+   prior written permission from the copyright holder.
+4. This license grants no permission to use, copy, modify, or
+   distribute the software to Paradox Interactive AB (publ)
+   (Swedish company number 556667-4759), any entity it controls,
+   or anyone acting on behalf of either.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
