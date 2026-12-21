@@ -15,6 +15,12 @@ Blitzlink is compatible with all mods. Report any issues here.
 
 If you want to change your playset or mods you must change it normally in the paradox launcher. You should still use Blitzlink to launch the game.
 
+## Install
+
+You can either use the unsigned exe which is flagged by SmartScreen since i did not pay microsoft. Or you can use the Microsoft store version which updates slower but is easier to use and certified by Microsoft to be safe.
+
+https://apps.microsoft.com/detail/9NSQ0T8XKQJW?hl=en-us&gl=US&ocid=pdpshare
+
 ## Router setup
 
 The Host tab has a default-on UPnP toggle. Switch it off for manual port forwarding. The router must support UPnP for automatic port forwarding. This may not work if you have a CGNAT, double NAT, firewalls or router policies that prevent incoming connections.
@@ -72,9 +78,6 @@ After building the launcher, run `python -B store/package.py` from the repositor
 ## Is This a Virus?
 
 No this is not a virus or trojan. Virus Total false flagged this on some tests (4/69). You can have an AI review this public code and it will tell you its not a virus.
-
-~~Microsoft is flagging my exe with SmartScreen since i didn't pay 10$ a month to get it signed. No i will not get it signed.~~
-Pending upload to Microsoft Store with certification.
 
 [Virus Total 12/17/26](https://www.virustotal.com/gui/file/ea53bc25cc1975af2a29a231a2e712816e7b4c1e6b8a697776862ef544383a57/detection)
 
