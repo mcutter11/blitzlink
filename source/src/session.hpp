@@ -37,14 +37,15 @@ inline bool inviteAddress(const std::string& ip){
     return publicIPv4(ip);
 }
 // A short invite is a public locator, not a secret. The normal encrypted
-// handshake authenticates the password before sending the lobby offer.
+// handshake checks the invite key before sending the lobby offer.
 struct InviteKeys {
     std::array<uint8_t,5> seed{};
     Key traffic{};
-    bool ready{};
+    bool ready{},hasPassword{};
     ~InviteKeys(){SecureZeroMemory(traffic.data(),traffic.size());}
     static bool validPassword(std::string_view password){
-        if(password.empty() || password.size()>96 || password.find('\0')!=password.npos) return false;
+        if(password.empty()) return true;
+        if(password.size()>96 || password.find('\0')!=password.npos) return false;
         if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,password.data(),int(password.size()),nullptr,0)) return false;
         return std::count_if(password.begin(),password.end(),[](unsigned char c){return (c&0xc0)!=0x80;})<=24;
     }
@@ -55,8 +56,13 @@ struct InviteKeys {
         uint8_t salt[]={'B','l','i','t','z','l','i','n','k','3',0,0,0,0,0};
         memcpy(salt+10,seed.data(),seed.size());
         wire::Algorithms alg;
+        hasPassword=!password.empty();
+        // Keep code-only keys separate from existing protected invites.
+        uint8_t empty=0;
+        if(!hasPassword) salt[9]='0';
         ready=BCryptDeriveKeyPBKDF2(alg.hmac,
-            reinterpret_cast<PUCHAR>(const_cast<char*>(password.data())),ULONG(password.size()),
+            hasPassword?reinterpret_cast<PUCHAR>(const_cast<char*>(password.data())):&empty,
+            ULONG(password.size()),
             salt,sizeof(salt),600000,traffic.data(),ULONG(traffic.size()),0)>=0;
         return ready;
     }
@@ -201,7 +207,7 @@ struct Session {
             status="Enter a 12-character invite code.";return false;
         }
         if(!InviteKeys::validPassword(password)){
-            status="Enter the host's password (1-24 characters).";return false;
+            status="Use up to 24 characters or leave the password blank.";return false;
         }
         Invite info;
         if(!info.parse(text,password) || !inviteAddress(info.ip)){

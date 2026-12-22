@@ -99,7 +99,7 @@ struct Panel {
     bool prepareHost(){
         auto pass=value(HostPassword);
         if(!InviteKeys::validPassword(pass)){
-            s.status="Choose a password with 1-24 characters.";
+            s.status="Use up to 24 characters or leave the password blank.";
             SetFocus(GetDlgItem(window,HostPassword));return false;
         }
         bool ok=keys.prepare(randomKey(),pass);
@@ -215,7 +215,7 @@ struct Panel {
                 if(armed){s.status="Disconnect before joining another host.";break;}
                 auto code=value(Input);
                 if(Invite::trim(code).size()==12 && !InviteKeys::validPassword(value(Password))){
-                    s.status="Enter the host's password (1-24 characters).";SetFocus(GetDlgItem(window,Password));break;
+                    s.status="Use up to 24 characters or leave the password blank.";SetFocus(GetDlgItem(window,Password));break;
                 }
                 if(s.join(code,value(Password))){
                     reveal=false;set(Password,"");if(expanded){toggle();return;}
@@ -228,7 +228,7 @@ struct Panel {
         case Copy:
             if(!s.hosting || hostingKey!=s.key || cachedInvite.empty()) break;
             s.status=copy(cachedInvite)?
-                "Invite copied. Send the password separately.":
+                (keys.hasPassword?"Invite copied. Send the password separately.":"Invite copied. Share it privately."):
                 "Unable to copy invite. Check the clipboard.";break;
         case Stop:armed=reveal=false;candidate=0;s.stop();routerUpdate();updateLookup(GetTickCount64());
             set(Input,"");set(Password,"");set(HostPassword,"");break;
@@ -266,22 +266,22 @@ struct Panel {
         label(14,46,active()?(s.hosting?"HOST":"CLIENT"):"TCP 27042",active()?green:muted,
             bold,DT_RIGHT|DT_SINGLELINE|DT_VCENTER,238);
         if(joining){
-            label(60,132,"Open Multiplayer, enter the code and password from your host, then click Join. Codes and passwords are case-sensitive.",cream,regular);
+            label(60,132,"Open Multiplayer and enter the code. Only enter a password if your host gave you one. Click Join.",cream,regular);
             label(137,156,"Invite code (12 characters)",muted,small);
-            label(194,213,"Invite password (1-24 characters)",muted,small);
+            label(194,213,"Invite password (optional)",muted,small);
             label(255,304,"The panel hides when connecting. Press F1 to check progress or see any error.",muted,regular);
         } else if(s.hosting){
             bool ready=hostingKey==s.key && !cachedInvite.empty();
             label(60,145,ready?cachedInvite.c_str():retryLookup?
                 "Could not prepare invite. Retrying automatically...":"Preparing your invite...",
                 ready?green:gold,bold,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
-            label(150,195,"Share this code privately. Send the password separately.",muted,regular);
+            label(150,195,keys.hasPassword?"Share this code privately. Send the password separately.":"Share this code privately. No invite password is needed.",muted,regular);
         } else if(armed){
             label(60,146,"Press F1 to hide this panel, then choose Multiplayer > Host in HOI4. Open F1 again once the lobby is ready.",cream,regular);
-            label(155,240,"Invite password set. Disconnect to change it.",muted,regular);
+            label(155,240,keys.hasPassword?"Invite password set. Disconnect to change it.":"No invite password. Disconnect to set one.",muted,regular);
         } else {
-            label(60,120,"Choose a unique invite password. Longer passwords are harder to guess. This is separate from the HOI4 lobby password.",cream,regular);
-            label(132,155,"Invite password (required, 1-24 characters)",muted,small);
+            label(60,120,"Leave the password blank to let players join with just the code, or set a password and share it separately.",cream,regular);
+            label(132,155,"Invite password (optional, 1-24 characters)",muted,small);
         }
         if(!joining) label(253,304,routerStatus.empty()?
             (automatic?"Automatic TCP 27042 forwarding while hosting":"Manual TCP 27042 forwarding"):routerStatus.c_str(),

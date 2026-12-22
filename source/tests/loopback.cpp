@@ -34,7 +34,7 @@ int main()try{
     Session h(a),c(b);
     CHECK(!c.host(100,0,true));
     InviteKeys keys;
-    CHECK(!keys.prepare(randomKey(),""));
+    CHECK(keys.prepare(randomKey(),"") && !keys.hasPassword);
     CHECK(!keys.prepare(randomKey(),std::string(25,'x')));
     CHECK(InviteKeys::validPassword(" "));
     std::string unicode;
@@ -44,11 +44,10 @@ int main()try{
     CHECK(keys.prepare(randomKey(),pass));
     auto invite=Invite::compact("127.0.0.1",keys);
     CHECK(invite.size()==12 && Invite::compact("127.0.0.1",keys)==invite);
-    CHECK(!inv.parse(invite) && !inv.parse(invite,pass+"x"));
+    CHECK(inv.parse(invite) && inv.key!=keys.traffic && !inv.parse(invite,pass+"x"));
     CHECK(!inv.parse(invite+"A",pass) && !inv.parse(invite.substr(1),pass));
     CHECK(inv.parse(" \r\n"+invite+"  ",pass));
     CHECK(inv.key==keys.traffic && inv.port==defaultPort && inv.ip=="127.0.0.1");
-    CHECK(h.host(100,0,true,&keys.traffic));defaultPort=h.wire.port();
     auto wait=[&](auto done){
         auto deadline=GetTickCount64()+6000;
         while(!done()){
@@ -56,7 +55,17 @@ int main()try{
             if(GetTickCount64()>deadline) throw std::runtime_error("timeout: "+h.status+" / "+c.status);
         }
     };
-    CHECK(!c.join(invite));CHECK(!c.join(invite,pass+"x"));
+    InviteKeys openKeys;
+    CHECK(openKeys.prepare(randomKey(),""));
+    auto openInvite=Invite::compact("127.0.0.1",openKeys);
+    CHECK(openInvite.size()==12 && inv.parse(openInvite) && inv.key==openKeys.traffic);
+    CHECK(h.host(100,0,true,&openKeys.traffic));defaultPort=h.wire.port();
+    CHECK(c.join(openInvite));wait([&]{return c.verified;});
+    c.stop();h.stop();
+    CHECK(h.host(100,0,true,&keys.traffic));defaultPort=h.wire.port();
+    CHECK(c.join(invite));wait([&]{return !c.me;});
+    CHECK(!c.verified && !c.lobby && h.peers.empty());
+    CHECK(!c.join(invite,pass+"x"));
     auto wrong=invite;wrong[0]='!';CHECK(!c.join(wrong,pass));
     CHECK(c.join(invite,"bad password"));wait([&]{return !c.me;});
     CHECK(h.peers.empty() && !c.lobby && !c.verified);
