@@ -44,7 +44,7 @@ struct Panel {
     InviteKeys keys{};
     std::string cachedInvite;
     HCURSOR panelCursor{};
-    bool reveal{};
+    bool reveal{},copyEnabled{};
     Id retryLookup{};
     bool staleLookup{};
     std::string (*fetchAddress)()=publicAddress;
@@ -133,12 +133,17 @@ struct Panel {
             MoveWindow(GetDlgItem(window,ShowPassword),px(358),px(joining?215:159),px(114),px(32),TRUE);
             MoveWindow(GetDlgItem(window,Action),px(joining?358:20),px(joining?159:210),
                        px(joining?114:452),px(32),TRUE);
+            set(Action,joining?"Join":"Host");
+            set(Upnp,automatic?"UPnP   ON":"UPnP   OFF");
             for(int id:{HostTab,JoinTab,Action,Upnp}) InvalidateRect(GetDlgItem(window,id),nullptr,FALSE);
         }
-        set(Action,joining?"Join":"Host");
-        EnableWindow(GetDlgItem(window,Copy),hosting && hostingKey==s.key && !cachedInvite.empty());
-        set(Upnp,automatic?"UPnP   ON":"UPnP   OFF");
-
+        // The invite can arrive asynchronously without a layout change.
+        bool canCopy=hosting && hostingKey==s.key && !cachedInvite.empty();
+        if(force || canCopy!=copyEnabled){
+            copyEnabled=canCopy;
+            EnableWindow(GetDlgItem(window,Copy),canCopy);
+        }
+        if(!changed && !active() && lastStatus==s.status) return;
 
         auto status=s.status;
         if(active()){
