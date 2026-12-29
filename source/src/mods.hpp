@@ -272,7 +272,7 @@ public:
         if(!folder.empty()) fs::remove_all(folder,ec);
     }
     void mountData(const Path& docs){playset.mount(docs/L"dlc_load.json",descriptors);}
-    void prepare(const Path& base,const Path& modDir) {
+    void prepare(const Path& base,const Path& modDir,const Path& tempBase={}) {
         auto inbox=base/L"mods";
         fs::create_directories(inbox);
         std::vector<Path> archives;
@@ -284,7 +284,8 @@ public:
             return CompareStringOrdinal(a.c_str(),-1,b.c_str(),-1,TRUE)==CSTR_LESS_THAN;
         });
         auto id=L"blitzlink_"+std::to_wstring(GetCurrentProcessId())+L"_"+std::to_wstring(GetTickCount64());
-        auto temp=base/id;
+        auto temp=(tempBase.empty()?base:tempBase)/id;
+        fs::create_directories(temp.parent_path());
         if(!fs::create_directory(temp)) throw Error{L"Cannot create the temporary mod folder."};
         folder=temp;
         size_t index=0;
