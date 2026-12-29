@@ -104,7 +104,8 @@ inline Path unpack(const Path& archive,const Path& dest,Budget& budget,ModSet* s
     if(set) set->add(input.get(),size);
     if(!mz_zip_reader_init_cfile(z,input.get(),0,0))
         throw Error{L"Cannot read ZIP (maximum 2 GiB)."};
-    Path descriptor,native,manifest;
+    Path descriptor,manifest;
+    bool hasDLL=false;
     for(unsigned i=0;i<mz_zip_reader_get_num_files(z);++i) {
         mz_zip_archive_file_stat info{};
         if(!mz_zip_reader_file_stat(z,i,&info) ||
@@ -127,10 +128,7 @@ inline Path unpack(const Path& archive,const Path& dest,Budget& budget,ModSet* s
         };
         if(!file || !mz_zip_reader_extract_to_callback(z,i,write,file.value,0))
             throw Error{L"Duplicate, corrupt or unwritable file: "+relative.wstring()};
-        if(equal(relative.filename(),L"blitzlink.dll")) {
-            if(!native.empty()) throw Error{L"Only one blitzlink.dll per ZIP is supported."};
-            native=out.parent_path()/L"blitzlink.dll";
-        }
+        if(equal(relative.extension(),L".dll")) hasDLL=true;
         if(equal(relative.filename(),L"native.plugin")) {
             if(!manifest.empty()) throw Error{L"Only one native.plugin per ZIP is supported."};
             manifest=out;
@@ -141,12 +139,15 @@ inline Path unpack(const Path& archive,const Path& dest,Budget& budget,ModSet* s
         }
     }
     if(!manifest.empty()) {
-        if(!native.empty()) throw Error{L"Choose native.plugin or the legacy blitzlink.dll layout, not both."};
-        native=native_mods::declaredModule(manifest.parent_path());
+        auto native=native_mods::declaredModule(manifest.parent_path());
         if(native.empty() || !fs::is_regular_file(native))
             throw Error{L"native.plugin must name one existing DLL in its own folder."};
+        auto dir=manifest.parent_path();
+        if(fs::is_directory(dir/L"ui") || fs::is_directory(dir/L"blitzlink-ui"))
+            throw Error{L"Move UI files into data/ and include data/descriptor.mod."};
+        return native;
     }
-    if(!native.empty()) return native;
+    if(hasDLL) throw Error{L"Native plugins require a native.plugin manifest next to the DLL."};
     if(descriptor.empty()) {
         for(auto dir:{L"common",L"events",L"interface",L"gfx",L"localisation",L"history",L"map",L"sound"})
             if(fs::is_directory(dest/dir)) return dest;
@@ -258,7 +259,6 @@ class Session {
     Playset playset;
     std::string descriptors;
     Path folder;
-    std::vector<std::pair<Path,std::wstring>> overlays;
     std::vector<std::unique_ptr<RuntimeFile>> mounts;
 public:
     std::wstring nativePaths;
@@ -271,52 +271,15 @@ public:
         std::error_code ec;
         if(!folder.empty()) fs::remove_all(folder,ec);
     }
-    // Some playsets ignore -mod. Opt-in native UI companions use unique,
-    // temporary files in existing game data folders, never replacing game files.
-    void stageUI(const Path& game) {
-        for(const auto& [dir,prefix]:overlays) {
-            size_t count=0;
-            for(const auto& entry:fs::recursive_directory_iterator(dir)) {
-                if(entry.is_directory()) continue;
-                auto rel=entry.path().lexically_relative(dir);
-                auto parent=rel.parent_path().generic_wstring();
-                auto ext=rel.extension().wstring();
-                bool valid=(parent==L"interface" && ext==L".gui") ||
-                    (parent==L"localisation/english" && ext==L".yml") ||
-                    (ext==L".txt" && (parent==L"common/scripted_guis" || parent==L"common/ideas" ||
-                     parent==L"common/scripted_effects" || parent==L"common/on_actions" ||
-                     parent==L"common/dynamic_modifiers" || parent==L"common/modifier_definitions"));
-                auto size=entry.file_size();
-                if(!valid || !rel.filename().wstring().starts_with(prefix) ||
-                   size==0 || size>4*1024*1024 || ++count>64)
-                    throw Error{L"Invalid BlitzLink UI file: "+rel.wstring()};
-                auto dest=game/rel;
-                auto current=game;
-                for(const auto& part:rel.parent_path()) {
-                    current/=part;
-                    auto attr=GetFileAttributesW(current.c_str());
-                    if(attr==INVALID_FILE_ATTRIBUTES || (attr&FILE_ATTRIBUTE_REPARSE_POINT) ||
-                       !(attr&FILE_ATTRIBUTE_DIRECTORY))
-                        throw Error{L"Missing or redirected UI directory: "+current.wstring()};
-                }
-                auto file=std::make_unique<RuntimeFile>(dest);
-                auto bytes=loadGame(entry.path(),DWORD(size));
-                if(bytes.empty() || !file->stage(bytes,false))
-                    throw Error{L"Cannot add temporary UI file. Check write access or an existing file:\n"+dest.wstring()};
-                mounts.push_back(std::move(file));
-            }
-            if(!count) throw Error{L"Empty BlitzLink UI package."};
-        }
-    }
     void mountData(const Path& docs){playset.mount(docs/L"dlc_load.json",descriptors);}
-    std::wstring prepare(const Path& base,const Path& modDir) {
+    void prepare(const Path& base,const Path& modDir) {
         auto inbox=base/L"mods";
         fs::create_directories(inbox);
         std::vector<Path> archives;
         for(auto& entry:fs::directory_iterator(inbox))
             if(equal(entry.path().extension(),L".zip") && entry.is_regular_file())
                 archives.push_back(entry.path());
-        if(archives.empty()) return {};
+        if(archives.empty()) return;
         std::sort(archives.begin(),archives.end(),[](const Path& a,const Path& b){
             return CompareStringOrdinal(a.c_str(),-1,b.c_str(),-1,TRUE)==CSTR_LESS_THAN;
         });
@@ -327,7 +290,6 @@ public:
         size_t index=0;
         Budget budget;
         ModSet set;
-        std::wstring args;
         for(auto& archive:archives) {
             try {
                 auto number=std::to_wstring(index++);
@@ -336,9 +298,6 @@ public:
                     if(!nativePaths.empty()) nativePaths+=L'|';
                     nativePaths+=root.wstring();
                     if(nativePaths.size()>30000) throw Error{L"Native plugin list too long."};
-                    bool legacy=equal(root.filename(),L"blitzlink.dll");
-                    auto overlay=root.parent_path()/(legacy?L"blitzlink-ui":L"ui");
-                    if(fs::is_directory(overlay)) overlays.emplace_back(overlay,root.stem().wstring()+L"_");
                     auto companion=root.parent_path()/L"data";
                     if(!fs::is_regular_file(companion/L"descriptor.mod")) continue;
                     root=companion;
@@ -352,8 +311,6 @@ public:
                 mounts.push_back(std::move(mount));
                 if(!descriptors.empty()) descriptors+=',';
                 descriptors+="\"mod/"+utf8(name)+"\"";
-                args+=L" -mod=mod/"+name;
-                if(args.size()>30000) throw Error{L"Too many ZIPs for the Windows command line."};
             } catch(const Error& e) {
                 throw Error{archive.filename().wstring()+L"\n"+e.message};
             } catch(const fs::filesystem_error&) {
@@ -361,7 +318,6 @@ public:
             }
         }
         fingerprint=set.finish();
-        return args;
     }
 };
 }

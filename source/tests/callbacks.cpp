@@ -79,7 +79,7 @@ int main(){
     fs::copy_file("build/NativeExample.zip",base/"mods"/"demo.zip");
     {
     package::mods::Session native;
-    assert(native.prepare(base,base/"unused").empty());
+    native.prepare(base,base/"unused");
     assert(!fs::exists(base/"unused") && native.fingerprint.size()==64);
     assert(SetEnvironmentVariableW(L"BLITZLINK_NATIVE_V1",native.nativePaths.c_str()));
     assert(DirectInit());

@@ -18,8 +18,6 @@ compiler = args.toolchain.resolve() / "bin" / "g++.exe"
 if not compiler.is_file() or not args.source.is_file() or args.output.suffix.lower() != ".zip":
     parser.error("Provide w64devkit, an existing source file and a .zip destination.")
 stem=re.sub(r"[^a-zA-Z0-9_-]", "_", args.output.stem)[:64]
-if stem.lower()=="blitzlink":
-    parser.error("Use a distinct mod name. blitzlink.dll is reserved for legacy ZIPs.")
 name=stem+".dll"
 env = dict(os.environ, PATH=os.pathsep.join((str(compiler.parent), str(Path(os.environ["SystemRoot"]) / "System32"))))
 with tempfile.TemporaryDirectory() as tmp:

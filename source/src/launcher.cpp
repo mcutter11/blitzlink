@@ -49,13 +49,6 @@ int play(const Path& root) {
     } catch(const std::exception&) {
         return error(13,L"Cannot prepare mods. Check the BlitzLink folder in Local AppData and your Documents folder.");
     }
-    try {
-        session.stageUI(root);
-    } catch(const mods::Error& e) {
-        return error(15,e.message.c_str());
-    } catch(const std::exception&) {
-        return error(15,L"Cannot stage BlitzLink UI files. Check permissions and available space.");
-    }
     // Replace any inherited list, including on launches with no native packages.
     if(!SetEnvironmentVariableA("BLITZLINK_MODSET_V1",session.fingerprint.c_str()) ||
        !SetEnvironmentVariableW(L"BLITZLINK_NATIVE_V1",session.nativePaths.c_str()))

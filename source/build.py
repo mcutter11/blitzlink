@@ -15,6 +15,7 @@ parser.add_argument("--game-dir", type=Path, default=root.parent, help="Folder c
 parser.add_argument("--toolchain", type=Path, default=root / "build/w64devkit",
                     help="GCC installation directory containing bin (default: build/w64devkit)")
 parser.add_argument("--test", action="store_true", help="Run isolated tests without starting HOI4")
+parser.add_argument("--example", action="store_true", help="Also build NativeExample.zip (automatic for tests)")
 args = parser.parse_args()
 build = root / "build"
 bin_dir = args.toolchain.resolve() / "bin"
@@ -96,11 +97,15 @@ def resources():
     return obj
 
 
+sections = ["-ffunction-sections", "-fdata-sections"]
+zip_flags = [] if args.test else ["-DMINIZ_NO_DEFLATE_APIS"]
+
+
 def upnp_objects():
     header = (vendor/"miniupnpcstrings.h.in").read_text().replace('"OS/version"','"Windows"')
     (build/"miniupnpcstrings.h").write_text(header.replace('"version"','"2.3.5"'))
     sources = sorted((vendor/"src").glob("*.c"))
-    subprocess.run([gcc,"-x","c","-std=c11",
+    subprocess.run([gcc,"-x","c","-std=c11",*sections,
                     "-O2","-D_WIN32_WINNT=0x0A00","-DMINIUPNP_STATICLIB",
                     "-DMINIUPNPC_SET_SOCKET_TIMEOUT","-I.","-I../vendor/miniupnpc/include",
                     "-I../vendor/miniupnpc/src","-c",*[s.resolve() for s in sources]],
@@ -109,7 +114,7 @@ def upnp_objects():
 
 
 def compile_target(name, *sources):
-    subprocess.run([gxx, "-std=c++20",
+    subprocess.run([gxx, "-std=c++20", *sections, "-Wl,--gc-sections",
                     "-static", "-O2", "-Wall", "-Wextra", "-Wpedantic", "-Werror",
                     "-D_WIN32_WINNT=0x0A00", "-Isrc", "-Ibuild", "-DMINIUPNP_STATICLIB",
                     "-Ivendor/miniupnpc/include",
@@ -119,11 +124,13 @@ def compile_target(name, *sources):
 
 objects = upnp_objects()
 zip_object = build / "miniz.o"
-subprocess.run([gcc, "-std=c11", "-O2", "-c", "vendor/miniz/miniz.c", "-o", zip_object], check=True)
-compile_target("NativeExample.dll", "-shared", "sdk/example/plugin.cpp", "-luser32")
-with zipfile.ZipFile(build/"NativeExample.zip","w",zipfile.ZIP_DEFLATED) as example:
-    example.writestr("native.plugin","NativeExample.dll\n")
-    example.write(build/"NativeExample.dll","NativeExample.dll")
+subprocess.run([gcc, "-std=c11", "-O2", *sections, *zip_flags, "-c", "vendor/miniz/miniz.c",
+                "-o", zip_object], check=True)
+if args.test or args.example:
+    compile_target("NativeExample.dll", "-shared", "sdk/example/plugin.cpp", "-luser32")
+    with zipfile.ZipFile(build/"NativeExample.zip","w",zipfile.ZIP_DEFLATED) as example:
+        example.writestr("native.plugin","NativeExample.dll\n")
+        example.write(build/"NativeExample.dll","NativeExample.dll")
 if args.test:
     compile_target("mods.exe", "tests/mods.cpp", zip_object, "-lshell32", "-lole32", "-luuid", "-lbcrypt")
     subprocess.run([build / "mods.exe"], check=True, timeout=30)
@@ -144,7 +151,7 @@ else:
         for i in range(0, len(payload), 32):
             out.write(",".join(map(str, payload[i:i+32])) + ",\n")
         out.write("};\n")
-    compile_target("Blitzlink.exe", "-municode", "-mwindows", "src/launcher.cpp",
+    compile_target("Blitzlink.exe", "-municode", "-mwindows", "src/launcher.cpp", *zip_flags,
                    resources(), zip_object, "-lshell32", "-lole32", "-luuid", "-lbcrypt", "-luser32","-lcomdlg32","-ladvapi32")
     binary = (build / "Blitzlink.exe").read_bytes()
     if payload not in binary or digest.encode() not in binary:

@@ -29,8 +29,7 @@ public:
         while(!plugins.empty()) plugins.pop_back();
     }
     void start(const std::filesystem::path& path) {
-        if(!path.is_absolute() || (path.filename()!=L"blitzlink.dll" &&
-           declaredModule(path.parent_path())!=path))
+        if(!path.is_absolute() || declaredModule(path.parent_path())!=path)
             throw std::wstring(L"Invalid BlitzLink plugin path.");
         auto plugin=std::make_unique<Plugin>();
         plugin->directory=path.parent_path().wstring();

@@ -1,7 +1,6 @@
 #include "mods.hpp"
 #include <cassert>
 #include <iostream>
-#include <sstream>
 
 using namespace package::mods;
 using package::Path;
@@ -29,7 +28,8 @@ int main() {
     assert(fs::create_directory(base));
     auto inbox=base/"mods",docs=base/"documents"/"mod";
     Session empty;
-    assert(empty.prepare(base,docs).empty() && empty.fingerprint.empty() && empty.nativePaths.empty());
+    empty.prepare(base,docs);
+    assert(empty.fingerprint.empty() && empty.nativePaths.empty());
     empty.mountData(docs.parent_path());
     assert(!fs::exists(docs.parent_path()/"dlc_load.json"));
     assert(fs::is_directory(inbox) && !fs::exists(docs));
@@ -45,16 +45,14 @@ int main() {
                             {"nested/common/ideas/test.txt","ok"}});
     {
         Session session;
-        std::wistringstream args(session.prepare(base,docs));
+        session.prepare(base,docs);
         initial=session.fingerprint;
         assert(initial.size()==64);
         session.mountData(docs.parent_path());
         assert(read(playset).find("\"mod/sample.mod\" ,\"mod/blitzlink_")!=std::string::npos);
         assert(read(playset).find("\"other\"")!=std::string::npos);
-        std::wstring a,b,extra;
-        assert((args>>a>>b) && !(args>>extra));
-        assert(a.starts_with(L"-mod=mod/") && b.starts_with(L"-mod=mod/"));
-        auto first=read(docs/a.substr(9)),second=read(docs/b.substr(9));
+        assert(read(playset).find(R"("mod/blitzlink_session_0.mod","mod/blitzlink_session_1.mod"])")!=std::string::npos);
+        auto first=read(docs/"blitzlink_session_0.mod"),second=read(docs/"blitzlink_session_1.mod");
         assert(first.starts_with("name=\"Nested\"") && first.find("wrong")==first.npos);
         assert(first.find("replace_path=\"common/ideas\"")!=first.npos);
         assert(second.starts_with("name=\"B\""));
@@ -117,7 +115,9 @@ int main() {
         makeZip(bad,{{"native.plugin",name},{"test.dll","fixture"}});
         rejected();
     }
-    makeZip(bad,{{"native.plugin","Demo.dll"},{"Demo.dll","fixture"},{"blitzlink.dll","ambiguous"}});
+    makeZip(bad,{{"blitzlink.dll","fixture"},{"data/descriptor.mod","companion"}});
+    rejected();
+    makeZip(bad,{{"native.plugin","Demo.dll"},{"Demo.dll","fixture"},{"ui/interface/Demo_panel.gui","old"}});
     rejected();
     makeZip(bad,{{"native.plugin","Demo.dll"},{"Demo.dll","fixture"},{"other/native.plugin","Demo.dll"}});
     rejected();
@@ -131,46 +131,20 @@ int main() {
     Budget budget{1,1};
     try {unpack(inbox/"B.zip",base/"limit",budget); assert(false);} catch(const Error&){}
     fs::remove(bad);
-    makeZip(inbox/"00.zip",{{"package/blitzlink.dll","fixture"},
+    makeZip(inbox/"00.zip",{{"package/native.plugin","Demo.dll"},{"package/Demo.dll","fixture"},
         {"package/data/descriptor.mod","name=\"Companion\""},{"package/data/common/sample.txt","fixture"}});
     {
         Session mixed;
-        std::wistringstream args(mixed.prepare(base,docs));
-        std::wstring first;
-        assert(args>>first);
+        mixed.prepare(base,docs);
+        mixed.mountData(docs.parent_path());
+        assert(read(playset).find("mod/blitzlink_session_0.mod")!=std::string::npos);
         assert(read(mixed.nativePaths)=="fixture");
         auto data=Path(mixed.nativePaths).parent_path()/"data";
-        assert(read(docs/first.substr(9)).find(utf8(data))!=std::string::npos);
+        assert(read(docs/"blitzlink_session_0.mod").find(utf8(data))!=std::string::npos);
         assert(read(data/"common/sample.txt")=="fixture");
     }
     clean();
-    auto game=base/"game";
-    fs::create_directories(game/"interface");
-    auto ui=game/"interface/blitzlink_test.gui";
-    makeZip(inbox/"00.zip",{{"blitzlink.dll","fixture"},{"blitzlink-ui/interface/blitzlink_test.gui","ui"}});
-    {
-        Session session;
-        session.prepare(base,docs);
-        assert(!fs::exists(ui));
-        session.stageUI(game);
-        assert(read(ui)=="ui");
-    }
-    assert(!fs::exists(ui));
-    std::ofstream(ui)<<"ui";
-    {
-        Session session;
-        session.prepare(base,docs);
-        try { session.stageUI(game); assert(false); } catch(const Error&) {}
-    }
-    assert(read(ui)=="ui");
-    makeZip(inbox/"00.zip",{{"blitzlink.dll","fixture"},{"blitzlink-ui/interface/countrypoliticsview.gui","bad"}});
-    {
-        Session session;
-        session.prepare(base,docs);
-        try { session.stageUI(game); assert(false); } catch(const Error&) {}
-    }
-    assert(!fs::exists(game/"interface/countrypoliticsview.gui"));
-    std::cout<<"PASS: native UI staging, cleanup and existing file protection\n";
+    assert(read(playset)==prior);
     fs::remove_all(base);
-    std::cout<<"PASS: ZIP discovery, launch arguments, descriptors, extraction, rejection and cleanup\n";
+    std::cout<<"PASS: ZIP discovery, playset order, descriptors, extraction, rejection and cleanup\n";
 }
