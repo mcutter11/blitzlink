@@ -57,7 +57,7 @@ def version_info():
 
     fields = {
         "ProductName": "Blitzlink", "FileDescription": "Blitzlink",
-        "FileVersion": "1.0", "ProductVersion": "1.0",
+        "FileVersion": "1.0.5.0", "ProductVersion": "1.0.5.0",
         "Author": "McUtter11", "CompanyName": "McUtter11",
         "Comments": "Created by McUtter11",
         "LegalCopyright": "© McUtter11",
@@ -65,7 +65,7 @@ def version_info():
     }
     table = block("040904B0", children=[block(k, wide(v)) for k, v in fields.items()])
     translation = block("Translation", struct.pack("<HH", 0x409, 1200), text=False)
-    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, 0x10000, 0, 0x10000, 0,
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, 0x10000, 0x50000, 0x10000, 0x50000,
                         0x3F, 0, 0x40004, 1, 0, 0, 0)
     return block("VS_VERSION_INFO", fixed, [
         block("StringFileInfo", children=[table]),
