@@ -43,13 +43,13 @@ int play(const Path& root) {
     try {
         auto documents=mods::knownFolder(FOLDERID_Documents);
         auto docs=documents/L"Paradox Interactive"/L"Hearts of Iron IV";
-        session.prepare(documents/L"Blitzlink",docs/L"mod",
-                        mods::knownFolder(FOLDERID_LocalAppData)/L"BlitzLink");
+        auto blitzlink=documents/L"Blitzlink";
+        session.prepare(blitzlink,docs/L"mod",blitzlink/L"temp");
         session.mountData(docs);
     } catch(const mods::Error& e) {
         return error(13,e.message.c_str());
     } catch(const std::exception&) {
-        return error(13,L"Cannot prepare mods. Check Documents\\Blitzlink\\mods and write access to Documents and Local AppData.");
+        return error(13,L"Cannot prepare mods. Check Documents\\Blitzlink\\mods and write access to your Documents folder.");
     }
     // Replace any inherited list, including on launches with no native packages.
     if(!SetEnvironmentVariableA("BLITZLINK_MODSET_V1",session.fingerprint.c_str()) ||
