@@ -80,7 +80,7 @@ class RuntimeFile {
     }
 public:
     explicit RuntimeFile(Path name):path(std::move(name)){}
-    bool stage(Bytes data) {
+    bool stage(Bytes data,bool reuseIdentical=true) {
         if (held || data.empty() || data.size()>MAXDWORD) return false;
         Handle fresh(CreateFileW(path.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,
                                   FILE_ATTRIBUTE_NORMAL,nullptr));
@@ -91,7 +91,7 @@ public:
                 return false;
             }
             fresh.reset();
-        } else if(GetLastError()!=ERROR_FILE_EXISTS) return false;
+        } else if(!reuseIdentical || GetLastError()!=ERROR_FILE_EXISTS) return false;
         Handle reader(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
                                   FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
         if (!reader || !regular(reader.value,data.size(),id) || id.nNumberOfLinks!=1 ||

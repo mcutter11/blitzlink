@@ -62,6 +62,17 @@ int main()try{
     CHECK(h.host(100,0,true,&openKeys.traffic));defaultPort=h.wire.port();
     CHECK(c.join(openInvite));wait([&]{return c.verified;});
     c.stop();h.stop();
+    h.modSet=std::string(64,'a');
+    CHECK(h.host(100,0,true,&openKeys.traffic));defaultPort=h.wire.port();
+    for(auto other:{std::string{},std::string(64,'b')}){
+        c.modSet=other;
+        CHECK(c.join(openInvite));wait([&]{return !c.me;});
+        CHECK(!c.lobby && !c.verified && c.status.starts_with("Mod mismatch"));
+        wait([&]{return h.peers.empty();});
+    }
+    c.modSet=h.modSet;
+    CHECK(c.join(openInvite));wait([&]{return c.verified;});
+    c.stop();h.stop();
     CHECK(h.host(100,0,true,&keys.traffic));defaultPort=h.wire.port();
     CHECK(c.join(invite));wait([&]{return !c.me;});
     CHECK(!c.verified && !c.lobby && h.peers.empty());

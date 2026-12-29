@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "plugin_host.hpp"
 #include <memory>
 
 // The game supplies callback implementations outside this translation unit.
@@ -96,6 +97,7 @@ struct Runtime {
     Panel panel{session};
     Observer enter{panel,504},update{panel,505};
     DWORD thread=GetCurrentThreadId();
+    native_mods::Host plugins;
 };
 Runtime* app{};
 template<class T> void dispatch(Notice notice,T data){
@@ -178,11 +180,14 @@ bool DirectInit(){
         if(app) return true;
         auto rt=std::make_unique<Runtime>();
         if(rt->api.user && rt->api.mm){
+            rt->plugins.fromLauncher();
             app=rt.release();
             SteamAPI_RegisterCallback(&app->enter,504);
             SteamAPI_RegisterCallback(&app->update,505);
             return true;
         }
+    }catch(const std::wstring& message){
+        MessageBoxW(nullptr,message.c_str(),L"BlitzLink native plugin error",MB_OK|MB_ICONERROR);
     }catch(...){}
     SteamAPI_Shutdown();return false;
 }
@@ -213,6 +218,7 @@ void DirectRun(){
     if(!app || app->thread!=GetCurrentThreadId()) return;
     try{
         app->panel.tick();app->session.tick();
+        app->plugins.update(app->panel.game,app->panel.window);
         auto notices=std::move(app->session.notices);
         app->session.notices.clear();
         for(auto n:notices){

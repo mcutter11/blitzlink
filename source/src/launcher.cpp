@@ -1,5 +1,6 @@
 // Ship only our adapter. The original game and Steam SDK stay on the player's PC.
 #include "game_path.hpp"
+#include "mods.hpp"
 #include "module_payload.hpp"
 #include <string_view>
 
@@ -38,6 +39,27 @@ int play(const Path& root) {
             return error(7,L"Cannot prepare HOI4-Direct.dll and hoi4-direct-game.exe. Check for older files, write access and 60 MB of free space.");
     }
     std::wstring command=L"\""+executable.wstring()+L"\"";
+    mods::Session session;
+    try {
+        auto docs=mods::knownFolder(FOLDERID_Documents)/L"Paradox Interactive"/L"Hearts of Iron IV";
+        session.prepare(mods::knownFolder(FOLDERID_LocalAppData)/L"BlitzLink",docs/L"mod");
+        session.mountData(docs);
+    } catch(const mods::Error& e) {
+        return error(13,e.message.c_str());
+    } catch(const std::exception&) {
+        return error(13,L"Cannot prepare mods. Check the BlitzLink folder in Local AppData and your Documents folder.");
+    }
+    try {
+        session.stageUI(root);
+    } catch(const mods::Error& e) {
+        return error(15,e.message.c_str());
+    } catch(const std::exception&) {
+        return error(15,L"Cannot stage BlitzLink UI files. Check permissions and available space.");
+    }
+    // Replace any inherited list, including on launches with no native packages.
+    if(!SetEnvironmentVariableA("BLITZLINK_MODSET_V1",session.fingerprint.c_str()) ||
+       !SetEnvironmentVariableW(L"BLITZLINK_NATIVE_V1",session.nativePaths.c_str()))
+        return error(14,L"Cannot prepare the native plugin list.");
     STARTUPINFOW si{};
     si.cb=sizeof(si);
     PROCESS_INFORMATION pi{};

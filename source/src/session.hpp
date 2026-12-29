@@ -183,12 +183,21 @@ struct Session {
     std::set<Endpoint> accepted;
     std::map<Endpoint,Id> requests;
     size_t queued{};
-    explicit Session(Lobby& a):api(a){}
+    std::string modSet;
+    bool mismatch{};
+    explicit Session(Lobby& a):api(a){
+        char value[65]{};
+        if(GetEnvironmentVariableA("BLITZLINK_MODSET_V1",value,sizeof(value))==64)
+            modSet.assign(value,64);
+    }
+    bool compatible(const Bytes& b,size_t offset) const {
+        return b.size()==offset+modSet.size() && std::equal(modSet.begin(),modSet.end(),b.begin()+offset);
+    }
     void stop(std::string reason="Blitzlink stopped."){
         waits.fill(0);waitIndex=waitSum=0;lastRead={};
         wire.stop(); peers.clear(); inbox.clear(); held.clear(); packetCount=peakPackets=0; accepted.clear(); requests.clear(); notices.clear();
         lobby=owner=server=me=nextCheck=sent=received=queued=0;
-        hosting=verified=false; key={}; nonce={}; status=std::move(reason);
+        mismatch=hosting=verified=false; key={}; nonce={}; status=std::move(reason);
     }
     bool valid(){
         return lobby && me && api.self()==me && api.owner(lobby)==owner &&
@@ -334,7 +343,7 @@ struct Session {
     void drop(Id conn){
         if(!hosting){
             auto a=owner,b=server;
-            stop("Disconnected. Check the host and invite.");
+            stop(mismatch ? "Mod mismatch. Use the same BlitzLink ZIPs in the same order and restart." : "Disconnected. Check the host and invite.");
             if(a) notices.push_back({1203,false,a,0});
             if(b && a!=b) notices.push_back({1203,false,b,0});
             return;
@@ -349,7 +358,8 @@ struct Session {
     bool frame(Id conn,Peer& p,Event& event){
         auto& b=event.data;
         if(b.empty()) return false;
-        if(!hosting && !lobby && b[0]==1 && b.size()==41){
+        if(!hosting && !lobby && b[0]==1){
+            if(!compatible(b,41)){ mismatch=true; return false; }
             lobby=get(b,1);owner=get(b,9);server=get(b,17);
             if(!lobby || !owner || !server || owner==me) return false;
             std::copy_n(b.begin()+25,16,nonce.begin());p.id=owner;
@@ -357,7 +367,7 @@ struct Session {
             notices.push_back({333,false,owner,lobby});
             status="Connected to the host. Waiting for HOI4 to join the lobby...";return true;
         }
-        if(hosting && !p.id && b[0]==2 && b.size()==25){
+        if(hosting && !p.id && b[0]==2 && compatible(b,25)){
             p.id=get(b,1);
             if(!p.id || p.id==me || p.id==server) return false;
             Key secret{};std::copy_n(b.begin()+9,16,secret.begin());
@@ -390,6 +400,7 @@ struct Session {
         } else if(!hosting && lobby && !verified && valid()){
             auto secret=randomKey();api.publish(lobby,digest(me,nonce,secret));
             Bytes proof{2};put(proof,me);proof.insert(proof.end(),secret.begin(),secret.end());
+            proof.insert(proof.end(),modSet.begin(),modSet.end());
             if(!wire.send(conn,proof)) return false;
             verified=true;status="Checking lobby membership...";
         }
@@ -408,6 +419,7 @@ struct Session {
                     p.challenge=randomKey();
                     Bytes msg{1};put(msg,lobby);put(msg,owner);put(msg,server);
                     msg.insert(msg.end(),p.challenge.begin(),p.challenge.end());
+                    msg.insert(msg.end(),modSet.begin(),modSet.end());
                     if(!wire.send(e.conn,msg)) drop(e.conn);
                 }
             } else if(auto it=peers.find(e.conn);it!=peers.end()){

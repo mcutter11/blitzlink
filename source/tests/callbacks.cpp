@@ -1,4 +1,4 @@
-#define DIP_MOCK
+﻿#define DIP_MOCK
 #include "session.hpp"
 #include <cassert>
 #include <iostream>
@@ -27,6 +27,7 @@ Id SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex(void*,Id,int){return 1;}
 const char* SteamAPI_ISteamMatchmaking_GetLobbyMemberData(void*,Id,Id,const char*){return "";}
 void SteamAPI_ISteamMatchmaking_SetLobbyMemberData(void*,Id,const char*,const char*){}
 #include "bridge.cpp"
+#include "mods.hpp"
 struct FakeGateway {
     Router::Entry entry=Router::Missing;
     int added{},removed{};
@@ -71,7 +72,18 @@ int main(){
     lease.gateway.entry=Router::Missing;
     assert(lease.acquire() && lease.release() && lease.gateway.removed==1);
     std::cout<<"PASS: simulated UPnP conflict, renewal, ownership and removal\n";
+    namespace fs=std::filesystem;
+    auto base=fs::absolute(fs::path("build")/("plugin test "+std::to_string(GetCurrentProcessId())));
+    assert(fs::create_directory(base));
+    fs::create_directory(base/"mods");
+    fs::copy_file("build/NativeExample.zip",base/"mods"/"demo.zip");
+    {
+    package::mods::Session native;
+    assert(native.prepare(base,base/"unused").empty());
+    assert(!fs::exists(base/"unused") && native.fingerprint.size()==64);
+    assert(SetEnvironmentVariableW(L"BLITZLINK_NATIVE_V1",native.nativePaths.c_str()));
     assert(DirectInit());
+    assert(GetModuleHandleW(L"NativeExample.dll"));
     app->panel.refresh=UINT64_MAX; // No UI or game in this standalone test.
     assert(DirectUserInterface(1,"SteamUser020")==&mock);
     auto user=static_cast<Network*>(DirectUserInterface(1,"SteamNetworking005"));
@@ -193,6 +205,16 @@ int main(){
     RECT rect{};GetClientRect(panel.window,&rect);
     assert(rect.right==panel.px(492) && rect.bottom==panel.px(432));
     std::cout<<"PASS: F1 focus and repeat handling, hidden panel, Host and Join layouts\n";
+    DirectRun();
+    wchar_t pluginTitle[128]{};
+    GetWindowTextW(panel.window,pluginTitle,128);
+    assert(std::wstring(pluginTitle)==L"BlitzLink | Native example active");
     DirectShutdown();assert(!app && observers.empty());DestroyWindow(dummy);
+    assert(!GetModuleHandleW(L"NativeExample.dll"));
+    }
+    assert(std::distance(fs::directory_iterator(base),fs::directory_iterator{})==1);
+    fs::remove_all(base);
+    std::cout<<"PASS: native ZIP, adapter init, plugin callback, unload and cleanup\n";
     std::cout<<"PASS: mock lobby events, callback routing, server and user packet interfaces\n";
 }
+

@@ -71,6 +71,7 @@ assert any(name.rstrip(b"\0")==b".rsrc" for name, *_ in launcher.sections)
 for size in (16,24,32,48,64,128,256):
     assert (root/"assets"/f"icon-{size}.png").read_bytes() in launcher.data
 assert (root/"vendor/miniupnpc/LICENSE").read_bytes() in launcher.data
-print("PASS: portable picker, seven icon sizes and MiniUPnPc notice")
+assert (root/"vendor/miniz/LICENSE").read_bytes() in launcher.data
+print("PASS: portable picker, seven icon sizes, MiniUPnPc and miniz notices")
 print("PASS:",len(required),"game imports covered. Adapter dependencies:",sorted(module.imported()))
 print("Launcher dependencies:",sorted(launcher.imported()))

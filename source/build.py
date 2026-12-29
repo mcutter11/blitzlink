@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import subprocess
 import struct
+import zipfile
 
 root = Path(__file__).resolve().parent
 os.chdir(root)
@@ -87,6 +88,7 @@ def resources():
     result += record(14,1,group)
     result += record(16,1,version_info())
     result += record(10,100,(vendor/"LICENSE").read_bytes())
+    result += record(10,101,Path("vendor/miniz/LICENSE").read_bytes())
     path = build/"launcher.res"
     path.write_bytes(result)
     obj = build / "launcher-res.o"
@@ -116,10 +118,18 @@ def compile_target(name, *sources):
 
 
 objects = upnp_objects()
+zip_object = build / "miniz.o"
+subprocess.run([gcc, "-std=c11", "-O2", "-c", "vendor/miniz/miniz.c", "-o", zip_object], check=True)
+compile_target("NativeExample.dll", "-shared", "sdk/example/plugin.cpp", "-luser32")
+with zipfile.ZipFile(build/"NativeExample.zip","w",zipfile.ZIP_DEFLATED) as example:
+    example.writestr("native.plugin","NativeExample.dll\n")
+    example.write(build/"NativeExample.dll","NativeExample.dll")
 if args.test:
+    compile_target("mods.exe", "tests/mods.cpp", zip_object, "-lshell32", "-lole32", "-luuid", "-lbcrypt")
+    subprocess.run([build / "mods.exe"], check=True, timeout=30)
     compile_target("loopback.exe", "tests/loopback.cpp", "-lws2_32", "-lbcrypt", "-lcomdlg32", "-ladvapi32")
     subprocess.run([build / "loopback.exe"], check=True, timeout=40)
-    compile_target("callbacks.exe", "tests/callbacks.cpp", *objects, "-lcomctl32", "-lwinhttp", "-lws2_32",
+    compile_target("callbacks.exe", "tests/callbacks.cpp", zip_object, *objects, "-lcomctl32", "-lwinhttp", "-lws2_32",
                    "-lbcrypt", "-liphlpapi", "-lgdi32", "-luser32")
     subprocess.run([build / "callbacks.exe"], check=True, timeout=15)
 else:
@@ -135,7 +145,7 @@ else:
             out.write(",".join(map(str, payload[i:i+32])) + ",\n")
         out.write("};\n")
     compile_target("Blitzlink.exe", "-municode", "-mwindows", "src/launcher.cpp",
-                   resources(), "-lbcrypt", "-luser32","-lcomdlg32","-ladvapi32")
+                   resources(), zip_object, "-lshell32", "-lole32", "-luuid", "-lbcrypt", "-luser32","-lcomdlg32","-ladvapi32")
     binary = (build / "Blitzlink.exe").read_bytes()
     if payload not in binary or digest.encode() not in binary:
         raise RuntimeError("Embedded adapter verification failed")
